@@ -157,6 +157,7 @@
     font-size: 12px;
     line-height: 1.5;
     background: var(--surface);
+    word-break: break-word;
   }
 </style>
 </head>
@@ -301,8 +302,9 @@
   let pushSubscription = null;
 
   function urlBase64ToUint8Array(base64String) {
-    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
-    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const clean = base64String.trim().replace(/^["']|["']$/g, '');
+    const padding = '='.repeat((4 - (clean.length % 4)) % 4);
+    const base64 = (clean + padding).replace(/-/g, '+').replace(/_/g, '/');
     const raw = atob(base64);
     return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
   }
@@ -318,7 +320,12 @@
     renderAll();
 
     if ('serviceWorker' in navigator) {
-      try { await navigator.serviceWorker.register('/sw.js'); } catch {}
+      try {
+        const reg = await navigator.serviceWorker.register('/sw.js');
+        if (reg.pushManager) {
+          pushSubscription = await reg.pushManager.getSubscription();
+        }
+      } catch {}
     }
 
     try {
@@ -331,6 +338,9 @@
             ...json.data,
             settings: { ...state.settings, ...(json.data.settings || {}) }
           };
+          if (!pushSubscription && json.data.subscription) {
+            pushSubscription = json.data.subscription;
+          }
           localStorage.setItem('one_state_cache', JSON.stringify(state));
         }
         document.getElementById('syncDot').classList.remove('offline');
@@ -354,8 +364,10 @@
         body: JSON.stringify(body)
       });
       if (res.ok) document.getElementById('syncDot').classList.remove('offline');
+      return res.ok;
     } catch {
       document.getElementById('syncDot').classList.add('offline');
+      return false;
     }
   }
 
@@ -482,7 +494,7 @@
     if (!currentTaskId) return;
     const t = state.tasks.find((x) => x.id === currentTaskId);
     if (t) t.done = true;
-    state.ignoredCount = 0; // Momentum resets backoff
+    state.ignoredCount = 0;
     state.settings.paused = false;
     renderAll();
     saveToCloud();
@@ -589,57 +601,93 @@
       el.textContent = customMsg;
       return;
     }
-    const standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
     if (!('Notification' in window)) {
-      el.textContent = 'IOS SAFARI DETECTED: Tap Share → Add to Home Screen first to unlock lock-screen push.';
+      el.textContent = 'IOS SAFARI: Tap Share → Add to Home Screen first to unlock push.';
+    } else if (pushSubscription) {
+      el.textContent = 'TOKEN REGISTERED & ARMED (Netlify Cron checks every 15m).';
     } else if (Notification.permission === 'granted') {
-      el.textContent = 'CLOUD SYNC + LOCK-SCREEN PUSH: ARMED (Netlify Cron checks every 15m).';
+      el.textContent = 'PERMISSION GRANTED — Tap "Enable lock-screen push" below to bind token.';
     } else {
-      el.textContent = standalone
-        ? 'HOME SCREEN APP READY: Tap "Enable lock-screen push" below.'
-        : 'ADD TO HOME SCREEN FIRST, then tap "Enable lock-screen push".';
+      el.textContent = 'TAP "ENABLE LOCK-SCREEN PUSH" BELOW TO REGISTER DEVICE.';
     }
   }
 
-  async function enablePushNotifications() {
-    if (!('Notification' in window) || !('serviceWorker' in navigator)) {
-      updatePushBanner('Open from iPhone Home Screen (Share → Add to Home Screen) first.');
-      return;
+  async function enablePushNotifications(silent = false) {
+    try {
+      if (!('Notification' in window) || !('serviceWorker' in navigator)) {
+        const msg = 'Open from iPhone Home Screen (Share → Add to Home Screen) first.';
+        updatePushBanner(msg);
+        if (!silent) alert(msg);
+        return null;
+      }
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') {
+        const msg = 'Permission denied. Check iPhone Settings → Notifications → one.';
+        updatePushBanner(msg);
+        if (!silent) alert(msg);
+        return null;
+      }
+      const keyRes = await fetch('/api/sync?action=vapid');
+      if (!keyRes.ok) throw new Error('Sync API returned ' + keyRes.status);
+      const { publicKey } = await keyRes.json();
+      if (!publicKey) {
+        const msg = 'Missing VAPID_PUBLIC_KEY in Netlify Environment Variables.';
+        updatePushBanner(msg);
+        if (!silent) alert(msg);
+        return null;
+      }
+      const reg = await navigator.serviceWorker.ready;
+      if (!reg.pushManager) {
+        const msg = 'PushManager unavailable. Make sure you opened the Home Screen app icon.';
+        updatePushBanner(msg);
+        if (!silent) alert(msg);
+        return null;
+      }
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(publicKey)
+        });
+      }
+      pushSubscription = sub.toJSON ? sub.toJSON() : sub;
+      const savedOk = await saveToCloud(pushSubscription);
+      if (!savedOk) throw new Error('Failed saving subscription to Netlify Blobs.');
+      updatePushBanner('LOCK-SCREEN PUSH ARMED & SYNCED TO NETLIFY.');
+      if (!silent) alert('Device token registered! Now tap Test Push.');
+      return pushSubscription;
+    } catch (err) {
+      const msg = 'Push error: ' + (err.message || err);
+      updatePushBanner(msg);
+      if (!silent) alert(msg);
+      return null;
     }
-    const perm = await Notification.requestPermission();
-    if (perm !== 'granted') {
-      updatePushBanner('Permission denied in iOS Settings → Notifications.');
-      return;
-    }
-    const keyRes = await fetch('/api/sync?action=vapid');
-    const { publicKey } = await keyRes.json();
-    if (!publicKey) {
-      updatePushBanner('Missing VAPID_PUBLIC_KEY in Netlify Environment Variables.');
-      return;
-    }
-    const reg = await navigator.serviceWorker.ready;
-    pushSubscription = await reg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(publicKey)
-    });
-    await saveToCloud(pushSubscription);
-    updatePushBanner('LOCK-SCREEN PUSH ARMED & SYNCED TO NETLIFY.');
   }
 
   async function sendTestPush() {
-    const top = rankTasks()[0];
-    const res = await fetch('/api/sync', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'test-push',
-        subscription: pushSubscription,
-        taskTitle: top ? top.title : null,
-        minutes: top ? top.minutes : null
-      })
-    });
-    const out = await res.json();
-    alert(out.ok ? 'Push dispatched from Netlify! Lock your screen to verify.' : out.error);
+    try {
+      let sub = pushSubscription;
+      if (!sub) {
+        sub = await enablePushNotifications(true);
+      }
+      if (!sub) return;
+
+      const top = rankTasks()[0];
+      const res = await fetch('/api/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'test-push',
+          subscription: sub,
+          taskTitle: top ? top.title : null,
+          minutes: top ? top.minutes : null
+        })
+      });
+      const out = await res.json();
+      alert(out.ok ? 'Push dispatched from Netlify! Lock your screen to verify.' : out.error);
+    } catch (err) {
+      alert('Test push failed: ' + (err.message || err));
+    }
   }
 
   function escapeHtml(str) {
