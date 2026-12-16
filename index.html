@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<title>one. — Adaptive Focus</title>
+<link rel="manifest" href="/manifest.json" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #F6F6F6;
+    --fg: #080808;
+    --muted: #6B6B6B;
+    --line: #DCDCDC;
+    --surface: #EFEFEF;
+    --accent: #E03A1E;
+  }
+  [data-theme="ink"] {
+    --bg: #0A0A0A;
+    --fg: #F4F4F4;
+    --muted: #8A8A8A;
+    --line: #242424;
+    --surface: #141414;
+    --accent: #E03A1E;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; border-radius: 0 !important; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: 'Inter', -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+  }
+  .mono { font-family: 'IBM Plex Mono', monospace; font-variant-numeric: tabular-nums; }
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: calc(14px + env(safe-area-inset-top)) 20px 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .brand { font-weight: 600; font-size: 18px; letter-spacing: -0.04em; display: flex; align-items: center; gap: 8px; }
+  .dot { width: 7px; height: 7px; background: var(--accent); display: inline-block; }
+  .dot.offline { background: var(--muted); }
+  .header-actions { display: flex; gap: 12px; align-items: center; }
+  button {
+    background: transparent;
+    color: var(--fg);
+    border: 1px solid var(--line);
+    padding: 7px 12px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+  }
+  button:active { opacity: 0.65; }
+  button.primary { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+  button.accent { background: var(--accent); color: #FFF; border-color: var(--accent); }
+  nav {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    border-bottom: 1px solid var(--line);
+  }
+  nav button {
+    border: none;
+    border-right: 1px solid var(--line);
+    padding: 13px 8px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  nav button:last-child { border-right: none; }
+  nav button.active { color: var(--fg); background: var(--surface); font-weight: 500; }
+  main { flex: 1; padding: 24px 20px 40px; max-width: 680px; width: 100%; margin: 0 auto; }
+  .view { display: none; }
+  .view.active { display: block; }
+  .label {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+  .hero-task {
+    font-size: clamp(28px, 6vw, 42px);
+    font-weight: 500;
+    letter-spacing: -0.035em;
+    line-height: 1.12;
+    margin: 12px 0 20px;
+    word-break: break-word;
+  }
+  .meta-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    padding: 12px 0;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 24px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .timer-box {
+    border: 1px solid var(--line);
+    padding: 20px;
+    margin-bottom: 24px;
+    background: var(--surface);
+  }
+  .timer-readout {
+    font-size: 44px;
+    font-weight: 500;
+    letter-spacing: -0.03em;
+    margin: 6px 0 14px;
+  }
+  .progress-track { width: 100%; height: 2px; background: var(--line); margin-bottom: 16px; }
+  .progress-fill { height: 100%; background: var(--accent); width: 0%; transition: width 0.4s linear; }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 10px; }
+  .capture-input {
+    width: 100%;
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid var(--fg);
+    color: var(--fg);
+    font-family: 'Inter', sans-serif;
+    font-size: 20px;
+    padding: 12px 0;
+    margin-bottom: 18px;
+    outline: none;
+  }
+  .chip-group { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+  .chip.selected { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+  .queue-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--line);
+    gap: 12px;
+  }
+  .setting-row {
+    padding: 18px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .setting-head { display: flex; justify-content: space-between; margin-bottom: 10px; font-size: 13px; }
+  input[type="range"] { width: 100%; accent-color: var(--fg); }
+  .status-banner {
+    border: 1px solid var(--line);
+    padding: 14px;
+    margin-bottom: 20px;
+    font-size: 12px;
+    line-height: 1.5;
+    background: var(--surface);
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand"><span class="dot" id="syncDot"></span>one.</div>
+  <div class="header-actions">
+    <button onclick="sendTestPush()">Test push</button>
+    <button onclick="toggleTheme()">Ink / Paper</button>
+  </div>
+</header>
+
+<nav>
+  <button class="active" data-tab="now" onclick="switchTab('now')">.now</button>
+  <button data-tab="dump" onclick="switchTab('dump')">.dump (<span id="queueCount">0</span>)</button>
+  <button data-tab="pacing" onclick="switchTab('pacing')">.pacing</button>
+</nav>
+
+<main>
+  <!-- VIEW 1: .NOW -->
+  <section id="view-now" class="view active">
+    <div class="label" id="focusReason">NEXT PRIORITY</div>
+    <div class="hero-task" id="heroTitle">Nothing queued. Brain is clear.</div>
+    <div class="meta-strip mono" id="heroMeta">
+      <span>DEADLINE: NONE</span>
+      <span>EST: —</span>
+      <span>CADENCE: IDLE</span>
+    </div>
+
+    <div class="timer-box" id="timerBox">
+      <div class="label">TASK TIMER</div>
+      <div class="timer-readout mono" id="timerDisplay">15:00</div>
+      <div class="progress-track"><div class="progress-fill" id="timerBar"></div></div>
+      <div class="btn-row">
+        <button class="primary" id="timerToggleBtn" onclick="toggleTimer()">Start timer</button>
+        <button onclick="addFiveMin()">+5m</button>
+        <button onclick="resetTimer()">Reset</button>
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <button class="accent" onclick="completeCurrent()">Mark done</button>
+      <button onclick="deferCurrent()">Not right now</button>
+    </div>
+  </section>
+
+  <!-- VIEW 2: .DUMP -->
+  <section id="view-dump" class="view">
+    <div class="label">ZERO-FRICTION CAPTURE</div>
+    <input id="taskInput" class="capture-input" type="text" placeholder="Type a thought or task, hit Enter..." onkeydown="if(event.key==='Enter') addTask()" />
+
+    <div class="label">DEADLINE</div>
+    <div class="chip-group" id="deadlineChips">
+      <button class="chip selected" data-val="none" onclick="selectChip('deadline', 'none', this)">No deadline</button>
+      <button class="chip" data-val="today" onclick="selectChip('deadline', 'today', this)">Today</button>
+      <button class="chip" data-val="1d" onclick="selectChip('deadline', '1d', this)">1 Day</button>
+      <button class="chip" data-val="2d" onclick="selectChip('deadline', '2d', this)">2 Days</button>
+    </div>
+
+    <div class="label">TIME ESTIMATE</div>
+    <div class="chip-group" id="timeChips">
+      <button class="chip" data-val="5" onclick="selectChip('time', 5, this)">5m</button>
+      <button class="chip selected" data-val="15" onclick="selectChip('time', 15, this)">15m</button>
+      <button class="chip" data-val="30" onclick="selectChip('time', 30, this)">30m</button>
+      <button class="chip" data-val="60" onclick="selectChip('time', 60, this)">60m</button>
+    </div>
+
+    <div class="label">EFFORT</div>
+    <div class="chip-group" id="effortChips">
+      <button class="chip selected" data-val="low" onclick="selectChip('effort', 'low', this)">Low friction</button>
+      <button class="chip" data-val="med" onclick="selectChip('effort', 'med', this)">Medium</button>
+      <button class="chip" data-val="high" onclick="selectChip('effort', 'high', this)">Heavy</button>
+    </div>
+
+    <button class="primary" style="width:100%; padding:13px; margin-bottom:28px;" onclick="addTask()">Save to priority queue</button>
+
+    <div class="label">AUTO-SORTED QUEUE (HIDDEN FROM .NOW)</div>
+    <div id="queueList"></div>
+  </section>
+
+  <!-- VIEW 3: .PACING -->
+  <section id="view-pacing" class="view">
+    <div class="status-banner mono" id="pushStatus">Checking cloud sync & push status...</div>
+    <div class="btn-row" style="margin-bottom:24px;">
+      <button class="primary" onclick="enablePushNotifications()">Enable lock-screen push</button>
+      <button onclick="resetQuietHold()">Reset backoff (<span id="ignoredBadge">0</span>)</button>
+    </div>
+
+    <div class="setting-row">
+      <div class="setting-head">
+        <span>Base interval between nudges</span>
+        <span class="mono" id="baseHoursVal">1.5 hrs</span>
+      </div>
+      <input type="range" min="0.5" max="4" step="0.25" id="baseHoursInput" oninput="updateSetting('baseHours', parseFloat(this.value))" />
+    </div>
+
+    <div class="setting-row">
+      <div class="setting-head">
+        <span>Extra delay per uncompleted nudge</span>
+        <span class="mono" id="backoffHoursVal">+0.75 hrs</span>
+      </div>
+      <input type="range" min="0.25" max="3" step="0.25" id="backoffHoursInput" oninput="updateSetting('backoffHours', parseFloat(this.value))" />
+    </div>
+
+    <div class="setting-row">
+      <div class="setting-head">
+        <span>Overwhelm limit (auto-pause after ignored nudges)</span>
+        <span class="mono" id="overwhelmVal">3 nudges</span>
+      </div>
+      <input type="range" min="1" max="6" step="1" id="overwhelmInput" oninput="updateSetting('overwhelmLimit', parseInt(this.value, 10))" />
+    </div>
+
+    <div class="setting-row">
+      <div class="setting-head">
+        <span>Manual Quiet Hold</span>
+        <button id="pauseBtn" onclick="togglePause()">Active</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+  let state = {
+    tasks: [],
+    ignoredCount: 0,
+    lastNotifAt: 0,
+    settings: {
+      baseHours: 1.5,
+      backoffHours: 0.75,
+      overwhelmLimit: 3,
+      paused: false
+    }
+  };
+
+  let draft = { deadline: 'none', time: 15, effort: 'low' };
+  let timerSeconds = 900;
+  let timerInitial = 900;
+  let timerRunning = false;
+  let timerInterval = null;
+  let currentTaskId = null;
+  let pushSubscription = null;
+
+  function urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const raw = atob(base64);
+    return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
+  }
+
+  async function initApp() {
+    if (localStorage.getItem('one_theme') === 'ink') {
+      document.documentElement.setAttribute('data-theme', 'ink');
+    }
+    const local = localStorage.getItem('one_state_cache');
+    if (local) {
+      try { state = { ...state, ...JSON.parse(local) }; } catch {}
+    }
+    renderAll();
+
+    if ('serviceWorker' in navigator) {
+      try { await navigator.serviceWorker.register('/sw.js'); } catch {}
+    }
+
+    try {
+      const res = await fetch('/api/sync');
+      if (res.ok) {
+        const json = await res.json();
+        if (json.data) {
+          state = {
+            ...state,
+            ...json.data,
+            settings: { ...state.settings, ...(json.data.settings || {}) }
+          };
+          localStorage.setItem('one_state_cache', JSON.stringify(state));
+        }
+        document.getElementById('syncDot').classList.remove('offline');
+      }
+    } catch {
+      document.getElementById('syncDot').classList.add('offline');
+    }
+
+    updatePushBanner();
+    renderAll();
+  }
+
+  async function saveToCloud(subOverride) {
+    localStorage.setItem('one_state_cache', JSON.stringify(state));
+    try {
+      const body = { action: 'save', state };
+      if (subOverride !== undefined) body.subscription = subOverride;
+      const res = await fetch('/api/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      if (res.ok) document.getElementById('syncDot').classList.remove('offline');
+    } catch {
+      document.getElementById('syncDot').classList.add('offline');
+    }
+  }
+
+  function rankTasks() {
+    const now = Date.now();
+    return state.tasks
+      .filter((t) => !t.done)
+      .map((t) => {
+        let score = 10;
+        if (t.deadlineTs) {
+          const hrsLeft = (t.deadlineTs - now) / 3600000;
+          if (hrsLeft <= 0) score += 120;
+          else if (hrsLeft <= 24) score += 85;
+          else if (hrsLeft <= 48) score += 55;
+          else score += Math.max(10, 40 - hrsLeft / 12);
+        }
+        if (t.minutes <= 10) score += 18;
+        if (t.effort === 'low') score += 12;
+        score += Math.min(20, (now - t.createdAt) / 3600000);
+        if (t.deferredAt && now - t.deferredAt < 1800000) score -= 40;
+        return { ...t, score };
+      })
+      .sort((a, b) => b.score - a.score);
+  }
+
+  function renderAll() {
+    const ranked = rankTasks();
+    document.getElementById('queueCount').textContent = ranked.length;
+    const top = ranked[0] || null;
+
+    if (top) {
+      document.getElementById('heroTitle').textContent = top.title;
+      const dlText = top.deadlineLabel || 'NONE';
+      const nextCadence = (state.settings.baseHours + state.ignoredCount * state.settings.backoffHours).toFixed(2);
+      const isOverwhelmed = state.ignoredCount >= state.settings.overwhelmLimit || state.settings.paused;
+      document.getElementById('heroMeta').innerHTML = `
+        <span>DEADLINE: ${dlText}</span>
+        <span>EST: ${top.minutes}M</span>
+        <span>NEXT NUDGE: ${isOverwhelmed ? 'QUIET HOLD' : nextCadence + 'H'}</span>
+      `;
+      document.getElementById('focusReason').textContent = top.deadlineTs ? 'DEADLINE PRIORITY' : 'LOW-FRICTION NEXT STEP';
+
+      if (currentTaskId !== top.id) {
+        currentTaskId = top.id;
+        pauseTimer();
+        timerInitial = top.minutes * 60;
+        timerSeconds = timerInitial;
+      }
+    } else {
+      currentTaskId = null;
+      pauseTimer();
+      document.getElementById('heroTitle').textContent = 'Nothing queued. Brain is clear.';
+      document.getElementById('heroMeta').innerHTML = '<span>DEADLINE: NONE</span><span>EST: —</span><span>CADENCE: IDLE</span>';
+      document.getElementById('focusReason').textContent = 'ALL CLEAR';
+      timerInitial = 900;
+      timerSeconds = 900;
+    }
+
+    updateTimerUI();
+
+    const qList = document.getElementById('queueList');
+    qList.innerHTML = ranked.length
+      ? ranked
+          .map(
+            (t, i) => `
+        <div class="queue-item">
+          <div>
+            <div style="font-weight:500;">${i === 0 ? '→ ' : ''}${escapeHtml(t.title)}</div>
+            <div class="mono" style="font-size:11px;color:var(--muted);margin-top:4px;">${t.deadlineLabel} · ${t.minutes}m · ${t.effort}</div>
+          </div>
+          <button onclick="deleteTask('${t.id}')">Drop</button>
+        </div>`
+          )
+          .join('')
+      : '<div class="mono" style="font-size:12px;color:var(--muted);">Queue empty.</div>';
+
+    document.getElementById('baseHoursInput').value = state.settings.baseHours;
+    document.getElementById('baseHoursVal').textContent = state.settings.baseHours + ' hrs';
+    document.getElementById('backoffHoursInput').value = state.settings.backoffHours;
+    document.getElementById('backoffHoursVal').textContent = '+' + state.settings.backoffHours + ' hrs';
+    document.getElementById('overwhelmInput').value = state.settings.overwhelmLimit;
+    document.getElementById('overwhelmVal').textContent = state.settings.overwhelmLimit + ' nudges';
+    document.getElementById('ignoredBadge').textContent = state.ignoredCount;
+    document.getElementById('pauseBtn').textContent = state.settings.paused ? 'Paused (Tap to resume)' : 'Active';
+  }
+
+  function addTask() {
+    const input = document.getElementById('taskInput');
+    const title = input.value.trim();
+    if (!title) return;
+
+    const now = Date.now();
+    let deadlineTs = null;
+    let deadlineLabel = 'NO DEADLINE';
+    if (draft.deadline === 'today') {
+      deadlineTs = now + 8 * 3600000;
+      deadlineLabel = 'TODAY';
+    } else if (draft.deadline === '1d') {
+      deadlineTs = now + 24 * 3600000;
+      deadlineLabel = '1 DAY';
+    } else if (draft.deadline === '2d') {
+      deadlineTs = now + 48 * 3600000;
+      deadlineLabel = '2 DAYS';
+    }
+
+    state.tasks.push({
+      id: String(now) + Math.random().toString(36).slice(2, 6),
+      title,
+      deadlineTs,
+      deadlineLabel,
+      minutes: draft.time,
+      effort: draft.effort,
+      createdAt: now,
+      done: false
+    });
+
+    input.value = '';
+    renderAll();
+    saveToCloud();
+    switchTab('now');
+  }
+
+  function completeCurrent() {
+    if (!currentTaskId) return;
+    const t = state.tasks.find((x) => x.id === currentTaskId);
+    if (t) t.done = true;
+    state.ignoredCount = 0; // Momentum resets backoff
+    state.settings.paused = false;
+    renderAll();
+    saveToCloud();
+  }
+
+  function deferCurrent() {
+    if (!currentTaskId) return;
+    const t = state.tasks.find((x) => x.id === currentTaskId);
+    if (t) t.deferredAt = Date.now();
+    renderAll();
+    saveToCloud();
+  }
+
+  function deleteTask(id) {
+    state.tasks = state.tasks.filter((t) => t.id !== id);
+    renderAll();
+    saveToCloud();
+  }
+
+  function toggleTimer() {
+    if (timerRunning) return pauseTimer();
+    timerRunning = true;
+    document.getElementById('timerToggleBtn').textContent = 'Pause';
+    timerInterval = setInterval(() => {
+      if (timerSeconds > 0) {
+        timerSeconds--;
+        updateTimerUI();
+      } else {
+        pauseTimer();
+      }
+    }, 1000);
+  }
+
+  function pauseTimer() {
+    timerRunning = false;
+    clearInterval(timerInterval);
+    document.getElementById('timerToggleBtn').textContent = 'Start timer';
+  }
+
+  function resetTimer() {
+    pauseTimer();
+    timerSeconds = timerInitial;
+    updateTimerUI();
+  }
+
+  function addFiveMin() {
+    timerSeconds += 300;
+    timerInitial += 300;
+    updateTimerUI();
+  }
+
+  function updateTimerUI() {
+    const m = String(Math.floor(timerSeconds / 60)).padStart(2, '0');
+    const s = String(timerSeconds % 60).padStart(2, '0');
+    document.getElementById('timerDisplay').textContent = `${m}:${s}`;
+    const pct = timerInitial > 0 ? ((timerInitial - timerSeconds) / timerInitial) * 100 : 0;
+    document.getElementById('timerBar').style.width = `${Math.min(100, Math.max(0, pct))}%`;
+  }
+
+  function updateSetting(key, val) {
+    state.settings[key] = val;
+    renderAll();
+    saveToCloud();
+  }
+
+  function togglePause() {
+    state.settings.paused = !state.settings.paused;
+    renderAll();
+    saveToCloud();
+  }
+
+  function resetQuietHold() {
+    state.ignoredCount = 0;
+    state.settings.paused = false;
+    renderAll();
+    saveToCloud();
+  }
+
+  function selectChip(group, val, el) {
+    draft[group] = val;
+    el.parentElement.querySelectorAll('.chip').forEach((c) => c.classList.remove('selected'));
+    el.classList.add('selected');
+  }
+
+  function switchTab(name) {
+    document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+    document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + name));
+  }
+
+  function toggleTheme() {
+    const isInk = document.documentElement.getAttribute('data-theme') === 'ink';
+    if (isInk) {
+      document.documentElement.removeAttribute('data-theme');
+      localStorage.setItem('one_theme', 'paper');
+    } else {
+      document.documentElement.setAttribute('data-theme', 'ink');
+      localStorage.setItem('one_theme', 'ink');
+    }
+  }
+
+  function updatePushBanner(customMsg) {
+    const el = document.getElementById('pushStatus');
+    if (customMsg) {
+      el.textContent = customMsg;
+      return;
+    }
+    const standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
+    if (!('Notification' in window)) {
+      el.textContent = 'IOS SAFARI DETECTED: Tap Share → Add to Home Screen first to unlock lock-screen push.';
+    } else if (Notification.permission === 'granted') {
+      el.textContent = 'CLOUD SYNC + LOCK-SCREEN PUSH: ARMED (Netlify Cron checks every 15m).';
+    } else {
+      el.textContent = standalone
+        ? 'HOME SCREEN APP READY: Tap "Enable lock-screen push" below.'
+        : 'ADD TO HOME SCREEN FIRST, then tap "Enable lock-screen push".';
+    }
+  }
+
+  async function enablePushNotifications() {
+    if (!('Notification' in window) || !('serviceWorker' in navigator)) {
+      updatePushBanner('Open from iPhone Home Screen (Share → Add to Home Screen) first.');
+      return;
+    }
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') {
+      updatePushBanner('Permission denied in iOS Settings → Notifications.');
+      return;
+    }
+    const keyRes = await fetch('/api/sync?action=vapid');
+    const { publicKey } = await keyRes.json();
+    if (!publicKey) {
+      updatePushBanner('Missing VAPID_PUBLIC_KEY in Netlify Environment Variables.');
+      return;
+    }
+    const reg = await navigator.serviceWorker.ready;
+    pushSubscription = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(publicKey)
+    });
+    await saveToCloud(pushSubscription);
+    updatePushBanner('LOCK-SCREEN PUSH ARMED & SYNCED TO NETLIFY.');
+  }
+
+  async function sendTestPush() {
+    const top = rankTasks()[0];
+    const res = await fetch('/api/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'test-push',
+        subscription: pushSubscription,
+        taskTitle: top ? top.title : null,
+        minutes: top ? top.minutes : null
+      })
+    });
+    const out = await res.json();
+    alert(out.ok ? 'Push dispatched from Netlify! Lock your screen to verify.' : out.error);
+  }
+
+  function escapeHtml(str) {
+    return str.replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+  }
+
+  initApp();
+</script>
+</body>
+</html>
